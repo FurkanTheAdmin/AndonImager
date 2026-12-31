@@ -39,6 +39,13 @@ def son_imaj():
     return str(max(imajlar, key=lambda p: p.stat().st_mtime)) if imajlar else ""
 
 
+def kaynak():
+    """KOPYA (bu cihazin sistemi) ya da imaj dosyasinin yolu."""
+    if anahtar_deger(DIR / "ayarlar.conf").get("KAYNAK") == "imaj":
+        return son_imaj()
+    return "KOPYA"
+
+
 def diskleri_bul():
     """Sadece USB / cikarilabilir diskler; sistemin kendi diski haric."""
     cikti = subprocess.check_output(
@@ -120,7 +127,7 @@ class Uygulama(tk.Tk):
         if not self.disk:
             return  # ust yazi zaten "SD kart takin" diyor
         ayarlar = anahtar_deger(DIR / "ayarlar.conf")
-        if not ayarlar.get("SIFRE") or not son_imaj():
+        if not ayarlar.get("SIFRE") or not kaynak():
             self.sonuc_ekrani(False, "Cihaz henüz hazır değil (ayarlar veya imaj eksik). "
                                      "Sorumluya haber verin.")
             return
@@ -146,7 +153,7 @@ class Uygulama(tk.Tk):
         self.cubuk = ttk.Progressbar(self.ekran, maximum=100)
         self.cubuk.pack(fill="x", pady=30, ipady=20)
         self.durum = self.yazi("Başlıyor...", 24)
-        komut = ["sudo", "-n", "/bin/bash", str(DIR / "yaz.sh"), disk, no, son_imaj()]
+        komut = ["sudo", "-n", "/bin/bash", str(DIR / "yaz.sh"), disk, no, kaynak()]
         threading.Thread(target=self.calistir, args=(komut,), daemon=True).start()
         self.after(200, self.izle)
 
@@ -247,6 +254,10 @@ class Uygulama(tk.Tk):
         ttk.Checkbutton(cerceve, text="Uzaktan bağlantı (SSH) açık", variable=self.ssh).pack(
             anchor="w", pady=(0, 8))
 
+        self.kopya = tk.BooleanVar(value=ayarlar.get("KAYNAK") != "imaj")
+        ttk.Checkbutton(cerceve, text="İmaj dosyası yerine bu cihazın kopyasını yaz",
+                        variable=self.kopya).pack(anchor="w", pady=(0, 8))
+
         ttk.Label(cerceve, text="Rotalar (her satıra: Ad=numara)").pack(anchor="w")
         self.rota_metni = tk.Text(cerceve, height=8, width=45)
         self.rota_metni.pack(fill="both", expand=True, pady=(0, 8))
@@ -268,6 +279,7 @@ class Uygulama(tk.Tk):
         if not degerler["ANA_URL"] or not degerler["SIFRE"] or not rotalar:
             messagebox.showerror("Eksik", "Adres, cihaz şifresi ve en az bir rota gerekli.")
             return False
+        degerler["KAYNAK"] = "kopya" if self.kopya.get() else "imaj"
         degerler["SSH"] = "evet" if self.ssh.get() else "hayir"
         (DIR / "ayarlar.conf").write_text(
             "".join(f"{a}={d}\n" for a, d in degerler.items()), encoding="utf-8")

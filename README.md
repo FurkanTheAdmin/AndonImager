@@ -26,6 +26,12 @@ USB bellekle kopyalayın. Masaüstü sürümünü seçin; "Lite" çalışmaz, "F
 
 Andon cihazı eski bir model ise (Pi Zero, Pi 2) **32-bit** imaj kullanın.
 
+## Kaynak: cihazın kopyası ya da imaj
+
+Varsayılan olarak istasyonun **kendi sistemi** karta kopyalanır (imaj dosyası gerekmez,
+istasyonda Chromium kurulu olmalıdır). Kullanıcı klasörleri ve yazıcı uygulaması
+kopyalanmaz. Ayarlardaki kutu kaldırılırsa `imaj/` klasöründeki dosya yazılır.
+
 ## Kullanım (operatör)
 
 İstasyon açılınca uygulama tam ekran gelir.

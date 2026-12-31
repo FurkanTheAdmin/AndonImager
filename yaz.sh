@@ -1,6 +1,7 @@
 #!/bin/bash
 # SD karta imaj yazar ve secilen rotayi kurar.
-# Kullanim: sudo ./yaz.sh /dev/sda 1 [imaj-dosyasi]
+# Kullanim: sudo ./yaz.sh /dev/sda 1 [imaj-dosyasi | KOPYA]
+# KOPYA: imaj yerine bu cihazin calisan sistemi karta kopyalanir
 set -euo pipefail
 
 DIR=$(cd "$(dirname "$0")" && pwd)
@@ -47,42 +48,103 @@ ANA_URL=$(ayar "$DIR/ayarlar.conf" ANA_URL)
 [[ "$ANA_URL" != *ORNEK-SUNUCU* ]] || hata "ayarlar.conf icine ANA_URL yazin"
 
 IMG=${3:-$(ls -t "$DIR"/imaj/*.img.xz "$DIR"/imaj/*.img 2>/dev/null | head -n1 || true)}
-[ -f "$IMG" ] || hata "imaj dosyasi (.img veya .img.xz) bulunamadi"
+[ "$IMG" = KOPYA ] || [ -f "$IMG" ] || hata "imaj dosyasi (.img veya .img.xz) bulunamadi"
 
 # --- Yazma ---
 for p in $(lsblk -lnpo NAME "$DEV" | tail -n +2); do
     umount "$p" 2>/dev/null || true
 done
 
-adim "Imaj yaziliyor: $(basename "$IMG")"
-if [[ "$IMG" == *.xz ]]; then
-    TOPLAM=$(xz --robot -l "$IMG" | awk '$1=="totals"{print $5}')
-    AC=(xz -dc)
-else
-    TOPLAM=$(stat -c %s "$IMG")
-    AC=(cat)
-fi
-[ "$(blockdev --getsize64 "$DEV")" -ge "$TOPLAM" ] || hata "SD kart imaj icin kucuk"
-
-"${AC[@]}" "$IMG" \
-    | dd of="$DEV" bs=4M iflag=fullblock conv=fsync status=progress 2>&1 \
-    | stdbuf -oL tr '\r' '\n' \
-    | awk -v t="$TOPLAM" '/bytes/ {printf "YUZDE: %d\n", $1*100/t; fflush()}'
-
-sync
 # Masaustu yeni bolumleri hemen baglayabiliyor; birakip bolum tablosunu yeniden okut
-OKUNDU=""
-for _ in 1 2 3 4 5 6; do
-    udevadm settle
-    for p in $(lsblk -lnpo NAME "$DEV" | tail -n +2); do
-        umount "$p" 2>/dev/null || true
+bolumleri_okut() {
+    local OKUNDU="" p
+    sync
+    for _ in 1 2 3 4 5 6; do
+        udevadm settle
+        for p in $(lsblk -lnpo NAME "$DEV" | tail -n +2); do
+            umount "$p" 2>/dev/null || true
+        done
+        if blockdev --rereadpt "$DEV" 2>/dev/null; then OKUNDU=1; break; fi
+        sleep 2
     done
-    if blockdev --rereadpt "$DEV" 2>/dev/null; then OKUNDU=1; break; fi
-    sleep 2
-done
-[ -n "$OKUNDU" ] || hata "kart mesgul, bolumler okunamadi. Karti cikarip takin ve tekrar deneyin"
-udevadm settle
-sleep 3
+    [ -n "$OKUNDU" ] || hata "kart mesgul, bolumler okunamadi. Karti cikarip takin ve tekrar deneyin"
+    udevadm settle
+    sleep 3
+}
+
+imaj_yaz() {
+    adim "Imaj yaziliyor: $(basename "$IMG")"
+    if [[ "$IMG" == *.xz ]]; then
+        TOPLAM=$(xz --robot -l "$IMG" | awk '$1=="totals"{print $5}')
+        AC=(xz -dc)
+    else
+        TOPLAM=$(stat -c %s "$IMG")
+        AC=(cat)
+    fi
+    [ "$(blockdev --getsize64 "$DEV")" -ge "$TOPLAM" ] || hata "SD kart imaj icin kucuk"
+
+    "${AC[@]}" "$IMG" \
+        | dd of="$DEV" bs=4M iflag=fullblock conv=fsync status=progress 2>&1 \
+        | stdbuf -oL tr '\r' '\n' \
+        | awk -v t="$TOPLAM" '/bytes/ {printf "YUZDE: %d\n", $1*100/t; fflush()}'
+
+    bolumleri_okut
+}
+
+kopya_yaz() {
+    command -v rsync >/dev/null || hata "rsync kurulu degil"
+    command -v chromium >/dev/null || command -v chromium-browser >/dev/null \
+        || hata "bu cihazda Chromium yok, kopyalanamaz"
+    local BOOTDIR=/boot/firmware ID P
+    mountpoint -q "$BOOTDIR" || BOOTDIR=/boot
+
+    adim "Kart hazirlaniyor"
+    ID=$(od -An -N4 -tx4 /dev/urandom | tr -d ' ')
+    wipefs -aq "$DEV"
+    printf 'label: dos\nlabel-id: 0x%s\nstart=16384, size=1048576, type=c\ntype=83\n' "$ID" \
+        | sfdisk -q "$DEV" >/dev/null
+    bolumleri_okut
+    P=($(lsblk -lnpo NAME "$DEV" | tail -n +2))
+    [ "${#P[@]}" -ge 2 ] || hata "bolumler olusturulamadi"
+    mkfs.vfat -F 32 -n bootfs "${P[0]}" >/dev/null
+    mkfs.ext4 -q -F -L rootfs "${P[1]}"
+
+    MNT=$(mktemp -d)
+    mount "${P[1]}" "$MNT"
+
+    adim "Bu cihazin sistemi kopyalaniyor"
+    # 24 = calisan sistemde kopyalarken silinen dosya, sorun degil
+    { rsync -aHAXx --numeric-ids --no-inc-recursive --info=progress2 \
+        --exclude='/home/*' --exclude='/root/*' --exclude='/root/.*' \
+        --exclude='/tmp/*' --exclude='/var/tmp/*' --exclude='/var/swap' \
+        --exclude='/var/cache/apt/archives/*.deb' --exclude='/var/log/journal/*' \
+        --exclude='/etc/sudoers.d/andon-yazici' --exclude='/etc/ssh/ssh_host_*' \
+        / "$MNT/" || [ $? = 24 ]; } \
+        | stdbuf -oL tr '\r' '\n' \
+        | awk 'match($0, /[0-9]+%/) {p=substr($0, RSTART, RLENGTH-1); if (p!=o) {print "YUZDE: " p; o=p; fflush()}} /rsync/ {print; fflush()}' \
+        || hata "kopyalama basarisiz (SD kart kucuk olabilir)"
+
+    mkdir -p "$MNT$BOOTDIR"
+    mount "${P[0]}" "$MNT$BOOTDIR"
+    rsync -rt "$BOOTDIR/" "$MNT$BOOTDIR/"
+
+    # Yeni kart kendi bolumlerinden acilsin
+    sed -i "s#root=[^ ]*#root=PARTUUID=$ID-02#" "$MNT$BOOTDIR/cmdline.txt"
+    sed -i -E "s#^[^\# \t]+([ \t]+/[ \t])#PARTUUID=$ID-02\\1#; s#^[^\# \t]+([ \t]+$BOOTDIR[ \t])#PARTUUID=$ID-01\\1#" "$MNT/etc/fstab"
+
+    # Her kartin kimligi farkli olsun
+    : > "$MNT/etc/machine-id"
+    ssh-keygen -A -f "$MNT" >/dev/null || echo "UYARI: SSH anahtari uretilemedi"
+
+    temizle
+    MNT=""
+}
+
+if [ "$IMG" = KOPYA ]; then
+    kopya_yaz
+else
+    imaj_yaz
+fi
 
 # --- Ayarlar ---
 adim "Rota $NO ayarlaniyor"
@@ -120,6 +182,10 @@ chroot "$MNT" /bin/sh -c 'command -v chromium || command -v chromium-browser' >/
 
 # Kullanici
 chroot "$MNT" id andon >/dev/null 2>&1 || chroot "$MNT" useradd -m -s /bin/bash andon
+if [ ! -d "$MNT/home/andon" ]; then
+    cp -a "$MNT/etc/skel" "$MNT/home/andon"
+    chroot "$MNT" chown -R andon:andon /home/andon
+fi
 for g in sudo video audio input render netdev plugdev; do
     chroot "$MNT" usermod -aG "$g" andon 2>/dev/null || true
 done
