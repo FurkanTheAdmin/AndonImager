@@ -1,0 +1,15 @@
+# Bu dosyayi "ayarlar.conf" adiyla kopyalayip doldurun.
+# ayarlar.conf sifre icerdigi icin GitHub'a gonderilmez.
+
+# Adresin sabit kismi (rota numarasi sonuna eklenir).
+ANA_URL=
+
+# Andon ekranindaki Pi'nin kullanici sifresi (zorunlu)
+SIFRE=
+
+# Andon ekranlari Wi-Fi ile baglanacaksa doldurun. Kablolu ise bos birakin.
+WIFI_AD=
+WIFI_SIFRE=
+
+# Uzaktan baglanti (SSH): evet / hayir
+SSH=hayir
