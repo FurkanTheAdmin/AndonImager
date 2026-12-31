@@ -13,7 +13,7 @@ Raspberry Pi OS **masaüstü** sürümü gerekir.
 
 Sonra:
 
-1. **Andon Yazıcı** → **Ayarlar** sekmesi: adres, rotalar, cihaz şifresi, gerekiyorsa Wi-Fi.
+1. Ayarlar ekranı (aşağıda): adres, rotalar, cihaz şifresi, gerekiyorsa Wi-Fi.
    **Kaydet**. Bunlar yalnızca istasyonda kalır (`ayarlar.conf`, `rotalar.local.conf`).
 2. `imaj/` klasörüne resmi **Raspberry Pi OS with desktop** imajını (`.img.xz`) koyun.
 
@@ -26,12 +26,18 @@ USB bellekle kopyalayın. Masaüstü sürümünü seçin; "Lite" çalışmaz, "F
 
 Andon cihazı eski bir model ise (Pi Zero, Pi 2) **32-bit** imaj kullanın.
 
-## Kullanım
+## Kullanım (operatör)
 
-Masaüstündeki **Andon Yazıcı** → rota seç → SD kartı seç → **YAZ**.
-Yetki penceresi çıkarsa istasyon kullanıcısının şifresini girin.
+İstasyon açılınca uygulama tam ekran gelir.
 
-Terminalden: `sudo ./yaz.sh /dev/sda 1`
+1. SD kartı takın.
+2. Rotaya dokunun, **YAZ**'a dokunun.
+3. **HAZIR** yazınca kartı alın.
+
+## Ayarlar (sorumlu)
+
+**ROTA SEÇİN** başlığına 3 saniye basılı tutun (klavye gerekir). Uygulamadan çıkmak
+için `Esc`.
 
 ## Sonradan rota değiştirmek
 

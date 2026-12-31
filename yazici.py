@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Andon SD kart yazici: ayarlari gir, rotayi sec, karti sec, YAZ."""
+"""Andon SD kart yazici (dokunmatik): rotaya dokun, onayla, karti al."""
 import json
 import queue
 import subprocess
 import threading
 import tkinter as tk
 from pathlib import Path
-from tkinter import filedialog, messagebox, ttk
+from tkinter import messagebox, ttk
 
 DIR = Path(__file__).resolve().parent
 
@@ -58,50 +58,172 @@ def diskleri_bul():
 
 
 class Uygulama(tk.Tk):
+    ZEMIN, MAVI, YESIL, KIRMIZI, GRI = "#101418", "#1565c0", "#2e7d32", "#c62828", "#455a64"
+
     def __init__(self):
         super().__init__()
         self.title("Andon SD Kart Yazıcı")
+        self.configure(bg=self.ZEMIN)
+        self.attributes("-fullscreen", True)
+        self.bind("<Escape>", lambda e: self.kapat())
+        self.protocol("WM_DELETE_WINDOW", self.kapat)
         self.kuyruk = queue.Queue()
         self.calisiyor = False
-        self.rotalar = rotalari_oku()
-        self.diskler = {}
+        self.disk = None
+        self.ekran = None
+        self.ayar_penceresi = None
+        self.ana_ekran()
+        self.disk_izle()
 
-        sekmeler = ttk.Notebook(self)
-        sekmeler.pack(fill="both", expand=True)
-        cerceve = ttk.Frame(sekmeler, padding=20)
-        sekmeler.add(cerceve, text="İmaj Yaz")
-        ayar_cerceve = ttk.Frame(sekmeler, padding=20)
-        sekmeler.add(ayar_cerceve, text="Ayarlar")
-        self.ayar_sekmesi(ayar_cerceve)
+    # --- ekran parcalari ---
+    def yeni_ekran(self):
+        if self.ekran:
+            self.ekran.destroy()
+        self.ekran = tk.Frame(self, bg=self.ZEMIN, padx=30, pady=20)
+        self.ekran.pack(fill="both", expand=True)
+        return self.ekran
 
-        ttk.Label(cerceve, text="1. Rota").pack(anchor="w")
-        self.rota = ttk.Combobox(cerceve, values=list(self.rotalar), state="readonly", width=45)
-        self.rota.pack(fill="x", pady=(0, 10))
+    def yazi(self, metin, boyut=28, renk="white"):
+        etiket = tk.Label(self.ekran, text=metin, bg=self.ZEMIN, fg=renk,
+                          font=("DejaVu Sans", boyut, "bold"), wraplength=900)
+        etiket.pack(pady=10)
+        return etiket
 
-        ttk.Label(cerceve, text="2. SD kart").pack(anchor="w")
-        satir = ttk.Frame(cerceve)
-        satir.pack(fill="x", pady=(0, 10))
-        self.disk = ttk.Combobox(satir, state="readonly")
-        self.disk.pack(side="left", fill="x", expand=True)
-        ttk.Button(satir, text="Yenile", command=self.yenile).pack(side="left", padx=(5, 0))
+    def buton(self, ust, metin, renk, komut, boyut=28):
+        return tk.Button(ust, text=metin, command=komut, bg=renk, fg="white",
+                         activebackground=renk, activeforeground="white", relief="flat",
+                         font=("DejaVu Sans", boyut, "bold"), wraplength=400, pady=20)
 
-        ttk.Label(cerceve, text="3. İmaj dosyası").pack(anchor="w")
-        satir = ttk.Frame(cerceve)
-        satir.pack(fill="x", pady=(0, 10))
-        self.imaj = tk.StringVar(value=son_imaj())
-        ttk.Entry(satir, textvariable=self.imaj, state="readonly").pack(
-            side="left", fill="x", expand=True)
-        ttk.Button(satir, text="Seç", command=self.imaj_sec).pack(side="left", padx=(5, 0))
+    # --- ekranlar ---
+    def ana_ekran(self):
+        ekran = self.yeni_ekran()
+        baslik = self.yazi("ROTA SEÇİN", 36)
+        # Ayarlar operatorden gizli: basliga 3 saniye basili tutun
+        baslik.bind("<ButtonPress-1>",
+                    lambda e: setattr(self, "basili", self.after(3000, self.ayarlari_ac)))
+        baslik.bind("<ButtonRelease-1>", lambda e: self.after_cancel(self.basili))
+        self.kart_yazisi = self.yazi("", 20)
+        self.kart_durumu()
 
-        self.dugme = ttk.Button(cerceve, text="YAZ", command=self.yaz)
-        self.dugme.pack(fill="x", ipady=10)
-        self.cubuk = ttk.Progressbar(cerceve, maximum=100)
-        self.cubuk.pack(fill="x", pady=10)
-        self.durum = ttk.Label(cerceve, text="Hazır", wraplength=380)
-        self.durum.pack(anchor="w")
+        izgara = tk.Frame(ekran, bg=self.ZEMIN)
+        izgara.pack(fill="both", expand=True)
+        rotalar = rotalari_oku()
+        sutun = 1 if len(rotalar) < 4 else 2 if len(rotalar) < 7 else 3
+        for i, (ad, no) in enumerate(rotalar.items()):
+            self.buton(izgara, ad, self.MAVI, lambda a=ad, n=no: self.onay_ekrani(a, n)).grid(
+                row=i // sutun, column=i % sutun, sticky="nsew", padx=10, pady=10)
+            izgara.rowconfigure(i // sutun, weight=1)
+        for c in range(sutun):
+            izgara.columnconfigure(c, weight=1, uniform="s")
 
-        self.protocol("WM_DELETE_WINDOW", self.kapat)
-        self.yenile()
+    def onay_ekrani(self, ad, no):
+        if not self.disk:
+            return  # ust yazi zaten "SD kart takin" diyor
+        ayarlar = anahtar_deger(DIR / "ayarlar.conf")
+        if not ayarlar.get("SIFRE") or not son_imaj():
+            self.sonuc_ekrani(False, "Cihaz henüz hazır değil (ayarlar veya imaj eksik). "
+                                     "Sorumluya haber verin.")
+            return
+        ekran = self.yeni_ekran()
+        self.yazi(ad, 48)
+        self.yazi("Karttaki her şey silinecek.", 24, "#ffb300")
+        alt = tk.Frame(ekran, bg=self.ZEMIN)
+        alt.pack(fill="both", expand=True, pady=20)
+        self.buton(alt, "VAZGEÇ", self.GRI, self.ana_ekran, 36).pack(
+            side="left", fill="both", expand=True, padx=10)
+        self.buton(alt, "YAZ", self.YESIL, lambda: self.yazmaya_basla(ad, no), 36).pack(
+            side="left", fill="both", expand=True, padx=10)
+
+    def yazmaya_basla(self, ad, no):
+        disk = self.disk
+        if not disk:
+            self.ana_ekran()
+            return
+        self.calisiyor = True
+        self.yeni_ekran()
+        self.yazi(f"{ad} yazılıyor", 40)
+        self.yazi("Kartı ÇIKARMAYIN", 28, "#ffb300")
+        self.cubuk = ttk.Progressbar(self.ekran, maximum=100)
+        self.cubuk.pack(fill="x", pady=30, ipady=20)
+        self.durum = self.yazi("Başlıyor...", 24)
+        komut = ["sudo", "-n", "/bin/bash", str(DIR / "yaz.sh"), disk, no, son_imaj()]
+        threading.Thread(target=self.calistir, args=(komut,), daemon=True).start()
+        self.after(200, self.izle)
+
+    def calistir(self, komut):
+        son = []
+        try:
+            p = subprocess.Popen(komut, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                 text=True, errors="replace")
+            for satir in p.stdout:
+                satir = satir.strip()
+                son = (son + [satir])[-5:]
+                self.kuyruk.put(("satir", satir))
+            self.kuyruk.put(("bitti", (p.wait(), "\n".join(son))))
+        except OSError as e:
+            self.kuyruk.put(("bitti", (1, str(e))))
+
+    def izle(self):
+        while not self.kuyruk.empty():
+            tur, veri = self.kuyruk.get()
+            if tur == "bitti":
+                self.calisiyor = False
+                kod, son = veri
+                self.sonuc_ekrani(kod == 0, son)
+                return
+            if veri.startswith("YUZDE: "):
+                self.cubuk["value"] = int(veri[7:])
+                self.durum["text"] = f"%{veri[7:]}"
+            elif veri.startswith("ADIM: "):
+                self.durum["text"] = veri[6:]
+        self.after(200, self.izle)
+
+    def sonuc_ekrani(self, basarili, ayrinti):
+        ekran = self.yeni_ekran()
+        if basarili:
+            self.yazi("✔ HAZIR", 64, "#66bb6a")
+            self.yazi("SD kartı alabilirsiniz", 36)
+        else:
+            self.yazi("✖ YAZILAMADI", 56, "#ef5350")
+            self.yazi(ayrinti, 18)
+        self.buton(ekran, "TAMAM", self.YESIL if basarili else self.KIRMIZI,
+                   self.ana_ekran, 36).pack(side="bottom", fill="x")
+
+    # --- SD kart takili mi ---
+    def disk_izle(self):
+        if not self.calisiyor:
+            try:
+                diskler = list(diskleri_bul().values())
+            except (OSError, subprocess.CalledProcessError):
+                diskler = []
+            self.disk = diskler[0] if len(diskler) == 1 else None
+            self.disk_sayisi = len(diskler)
+            self.kart_durumu()
+        self.after(2000, self.disk_izle)
+
+    def kart_durumu(self):
+        yazi = getattr(self, "kart_yazisi", None)
+        if not yazi or not yazi.winfo_exists():
+            return
+        sayi = getattr(self, "disk_sayisi", 0)
+        if sayi == 1:
+            yazi.config(text="SD kart takılı ✔", fg="#66bb6a")
+        elif sayi == 0:
+            yazi.config(text="SD kartı takın", fg="#ffb300")
+        else:
+            yazi.config(text="Birden fazla USB disk takılı, sadece SD kart kalsın", fg="#ef5350")
+
+    # --- ayarlar (sorumlu icin, klavye gerekir) ---
+    def ayarlari_ac(self):
+        if self.ayar_penceresi and self.ayar_penceresi.winfo_exists():
+            return
+        self.ayar_penceresi = pencere = tk.Toplevel(self)
+        pencere.title("Ayarlar")
+        pencere.transient(self)
+        cerceve = ttk.Frame(pencere, padding=20)
+        cerceve.pack(fill="both", expand=True)
+        self.ayar_sekmesi(cerceve)
+        ttk.Button(cerceve, text="Uygulamayı kapat", command=self.kapat).pack(fill="x", pady=(10, 0))
 
     def ayar_sekmesi(self, cerceve):
         ayarlar = anahtar_deger(DIR / "ayarlar.conf")
@@ -149,81 +271,13 @@ class Uygulama(tk.Tk):
         (DIR / "ayarlar.conf").write_text(
             "".join(f"{a}={d}\n" for a, d in degerler.items()), encoding="utf-8")
         (DIR / "rotalar.local.conf").write_text("\n".join(rotalar) + "\n", encoding="utf-8")
-        self.rotalar = rotalari_oku()
-        self.rota["values"] = list(self.rotalar)
-        if self.rota.get() not in self.rotalar:
-            self.rota.set("")
         messagebox.showinfo("Tamam", "Ayarlar kaydedildi.")
+        self.ayar_penceresi.destroy()
+        self.ana_ekran()
         return True
 
-    def imaj_sec(self):
-        yol = filedialog.askopenfilename(
-            initialdir=DIR / "imaj", filetypes=[("Raspberry imajı", "*.img *.img.xz")])
-        if yol:
-            self.imaj.set(yol)
-
-    def yenile(self):
-        self.diskler = diskleri_bul()
-        self.disk["values"] = list(self.diskler)
-        self.disk.set(next(iter(self.diskler), ""))
-
-    def yaz(self):
-        rota, disk = self.rota.get(), self.disk.get()
-        if not rota or not disk or not self.imaj.get():
-            messagebox.showwarning("Eksik", "Rota, SD kart ve imaj dosyası seçin.")
-            return
-        if not messagebox.askyesno(
-                "Emin misiniz?", f"{disk}\n\nÜzerindeki HER ŞEY silinecek ve {rota} yazılacak."):
-            return
-        self.calisiyor = True
-        self.dugme["state"] = "disabled"
-        self.cubuk["value"] = 0
-        self.durum["text"] = "Başlıyor..."
-        komut = ["pkexec", "/bin/bash", str(DIR / "yaz.sh"), self.diskler[disk], self.rotalar[rota],
-                 self.imaj.get()]
-        threading.Thread(target=self.calistir, args=(komut,), daemon=True).start()
-        self.after(200, self.izle)
-
-    def calistir(self, komut):
-        son = []
-        try:
-            p = subprocess.Popen(komut, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                 text=True, errors="replace")
-            for satir in p.stdout:
-                satir = satir.strip()
-                son = (son + [satir])[-5:]
-                self.kuyruk.put(("satir", satir))
-            self.kuyruk.put(("bitti", (p.wait(), "\n".join(son))))
-        except OSError as e:
-            self.kuyruk.put(("bitti", (1, str(e))))
-
-    def izle(self):
-        while not self.kuyruk.empty():
-            tur, veri = self.kuyruk.get()
-            if tur == "bitti":
-                self.bitti(*veri)
-                return
-            if veri.startswith("YUZDE: "):
-                self.cubuk["value"] = int(veri[7:])
-            elif veri.startswith("ADIM: "):
-                self.durum["text"] = veri[6:]
-        self.after(200, self.izle)
-
-    def bitti(self, kod, son):
-        self.calisiyor = False
-        self.dugme["state"] = "normal"
-        if kod == 0:
-            self.cubuk["value"] = 100
-            self.durum["text"] = "Kart hazır, çıkarabilirsiniz."
-            messagebox.showinfo("Tamam", son.splitlines()[-1])
-        else:
-            self.durum["text"] = "Başarısız"
-            messagebox.showerror("Hata", son or "İşlem iptal edildi.")
-
     def kapat(self):
-        if self.calisiyor:
-            messagebox.showwarning("Bekleyin", "Kart yazılırken pencere kapatılamaz.")
-        else:
+        if not self.calisiyor:
             self.destroy()
 
 

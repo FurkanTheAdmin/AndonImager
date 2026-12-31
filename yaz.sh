@@ -169,4 +169,9 @@ adim "Kart kapatiliyor"
 sync
 temizle
 MNT=""
+# Masaustu bolumleri kendiliginden baglamis olabilir
+for p in "${PARTS[@]}"; do
+    umount "$p" 2>/dev/null || true
+done
+sync
 echo "TAMAM: kart hazir ($AD -> ${ANA_URL}${NO})"
