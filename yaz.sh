@@ -70,7 +70,17 @@ fi
     | awk -v t="$TOPLAM" '/bytes/ {printf "YUZDE: %d\n", $1*100/t; fflush()}'
 
 sync
-blockdev --rereadpt "$DEV" || true
+# Masaustu yeni bolumleri hemen baglayabiliyor; birakip bolum tablosunu yeniden okut
+OKUNDU=""
+for _ in 1 2 3 4 5 6; do
+    udevadm settle
+    for p in $(lsblk -lnpo NAME "$DEV" | tail -n +2); do
+        umount "$p" 2>/dev/null || true
+    done
+    if blockdev --rereadpt "$DEV" 2>/dev/null; then OKUNDU=1; break; fi
+    sleep 2
+done
+[ -n "$OKUNDU" ] || hata "kart mesgul, bolumler okunamadi. Karti cikarip takin ve tekrar deneyin"
 udevadm settle
 sleep 3
 
@@ -106,7 +116,7 @@ mount -t proc proc "$MNT/proc"
 mount -t sysfs sys "$MNT/sys"
 
 chroot "$MNT" /bin/sh -c 'command -v chromium || command -v chromium-browser' >/dev/null \
-    || hata "imajda Chromium yok"
+    || hata "imajda Chromium yok. Dosya: $(basename "$IMG") / $(head -n1 "$MNT/etc/rpi-issue" 2>/dev/null) $(grep -o 'stage[0-9]' "$MNT/etc/rpi-issue" 2>/dev/null)"
 
 # Kullanici
 chroot "$MNT" id andon >/dev/null 2>&1 || chroot "$MNT" useradd -m -s /bin/bash andon

@@ -157,7 +157,8 @@ class Uygulama(tk.Tk):
                                  text=True, errors="replace")
             for satir in p.stdout:
                 satir = satir.strip()
-                son = (son + [satir])[-5:]
+                if not satir.startswith("YUZDE: "):
+                    son = (son + [satir])[-5:]
                 self.kuyruk.put(("satir", satir))
             self.kuyruk.put(("bitti", (p.wait(), "\n".join(son))))
         except OSError as e:
