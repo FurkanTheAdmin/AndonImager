@@ -13,10 +13,9 @@ Raspberry Pi OS **masaüstü** sürümü gerekir.
 
 Sonra:
 
-1. `rotalar.conf`: rota listesini doldurun.
-2. `ayarlar.conf`: `ANA_URL`, andon cihazlarının şifresi, gerekiyorsa Wi-Fi.
-   Repo herkese açık olduğu için gerçek adresi yalnızca bu dosyaya yazın.
-3. `imaj/` klasörüne resmi **Raspberry Pi OS with desktop** imajını (`.img.xz`) koyun.
+1. **Andon Yazıcı** → **Ayarlar** sekmesi: adres, rotalar, cihaz şifresi, gerekiyorsa Wi-Fi.
+   **Kaydet**. Bunlar yalnızca istasyonda kalır (`ayarlar.conf`, `rotalar.local.conf`).
+2. `imaj/` klasörüne resmi **Raspberry Pi OS with desktop** imajını (`.img.xz`) koyun.
 
 ### İmaj nasıl getirilir?
 
@@ -43,5 +42,4 @@ adresi düzenleyin.
 
     git pull
 
-`rotalar.conf` değişikliklerini GitHub'da yapın; istasyonda elle değiştirirseniz
-`git pull` çakışabilir. `ayarlar.conf` ve `imaj/` güncellemeden etkilenmez.
+Arayüzden kaydedilen ayarlar ve `imaj/` güncellemeden etkilenmez.

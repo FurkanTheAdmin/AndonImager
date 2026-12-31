@@ -1,6 +1,6 @@
 #!/bin/bash
 # SD karta imaj yazar ve secilen rotayi kurar.
-# Kullanim: sudo ./yaz.sh /dev/sda 1
+# Kullanim: sudo ./yaz.sh /dev/sda 1 [imaj-dosyasi]
 set -euo pipefail
 
 DIR=$(cd "$(dirname "$0")" && pwd)
@@ -42,12 +42,12 @@ SSH=$(ayar "$DIR/ayarlar.conf" SSH)
 
 # ayarlar.conf icindeki adres onceliklidir (GitHub'a gitmez)
 ANA_URL=$(ayar "$DIR/ayarlar.conf" ANA_URL)
-[ -n "$ANA_URL" ] || ANA_URL=$(ayar "$DIR/rotalar.conf" ANA_URL)
+[ -n "$ANA_URL" ] || ANA_URL=$(ayar "$DIR/rotalar.conf" ANA_URL)  # yedek
 [ -n "$ANA_URL" ] || hata "ANA_URL yok"
 [[ "$ANA_URL" != *ORNEK-SUNUCU* ]] || hata "ayarlar.conf icine ANA_URL yazin"
 
-IMG=$(ls -t "$DIR"/imaj/*.img.xz "$DIR"/imaj/*.img 2>/dev/null | head -n1 || true)
-[ -n "$IMG" ] || hata "imaj/ klasorunde .img veya .img.xz yok"
+IMG=${3:-$(ls -t "$DIR"/imaj/*.img.xz "$DIR"/imaj/*.img 2>/dev/null | head -n1 || true)}
+[ -f "$IMG" ] || hata "imaj dosyasi (.img veya .img.xz) bulunamadi"
 
 # --- Yazma ---
 for p in $(lsblk -lnpo NAME "$DEV" | tail -n +2); do
