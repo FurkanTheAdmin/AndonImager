@@ -112,17 +112,30 @@ kopya_yaz() {
     MNT=$(mktemp -d)
     mount "${P[1]}" "$MNT"
 
+    local GEREKEN HARIC BOS HATALAR
+    HARIC=$({ du -sxc -B1 /home /root /var/swap /var/cache/apt/archives /var/log/journal 2>/dev/null || true; } | tail -n1 | cut -f1)
+    GEREKEN=$(( $(df -B1 --output=used / | tail -n1) - HARIC ))
+    BOS=$(df -B1 --output=avail "$MNT" | tail -n1)
+    [ "$BOS" -gt "$GEREKEN" ] \
+        || hata "SD kart kucuk: sistem $((GEREKEN / 1000000000 + 1)) GB, kartta $((BOS / 1000000000)) GB yer var"
+
     adim "Bu cihazin sistemi kopyalaniyor"
+    HATALAR=$(mktemp)
     # 24 = calisan sistemde kopyalarken silinen dosya, sorun degil
     { rsync -aHAXx --numeric-ids --no-inc-recursive --info=progress2 \
         --exclude='/home/*' --exclude='/root/*' --exclude='/root/.*' \
         --exclude='/tmp/*' --exclude='/var/tmp/*' --exclude='/var/swap' \
         --exclude='/var/cache/apt/archives/*.deb' --exclude='/var/log/journal/*' \
         --exclude='/etc/sudoers.d/andon-yazici' --exclude='/etc/ssh/ssh_host_*' \
-        / "$MNT/" || [ $? = 24 ]; } \
+        / "$MNT/" 2>"$HATALAR" || [ $? = 24 ]; } \
         | stdbuf -oL tr '\r' '\n' \
-        | awk 'match($0, /[0-9]+%/) {p=substr($0, RSTART, RLENGTH-1); if (p!=o) {print "YUZDE: " p; o=p; fflush()}} /rsync/ {print; fflush()}' \
-        || hata "kopyalama basarisiz (SD kart kucuk olabilir)"
+        | awk 'match($0, /[0-9]+%/) {p=substr($0, RSTART, RLENGTH-1); if (p!=o) {print "YUZDE: " p; o=p; fflush()}}' \
+        || {
+            head -n3 "$HATALAR" | cut -c1-160   # ilk satirlar asil nedeni soyler
+            rm -f "$HATALAR"
+            hata "kopyalama basarisiz (kartta kalan yer: $(df -h --output=avail "$MNT" | tail -n1 | tr -d ' '))"
+        }
+    rm -f "$HATALAR"
 
     mkdir -p "$MNT$BOOTDIR"
     mount "${P[0]}" "$MNT$BOOTDIR"
